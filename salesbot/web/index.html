@@ -115,6 +115,11 @@
         <button>Hire</button>
       </form>
       <div class="staff"><b>Core staff</b> · Leadership: manager, cto · People: recruiter, hr · Development: android_dev, ios_dev · Content: scribe, video_producer · Maintenance: maintenance</div>
+      <div id="teamsHead" style="display:flex;gap:8px;align-items:center;margin:12px 0 8px">
+        <b>Teams</b>
+        <button id="addTeamBtn" type="button">+ Add team</button>
+      </div>
+      <div id="teamsList"></div>
       <div id="teamList"></div>
     </div>
     <div class="pane" id="pending"><div id="pendingList"></div></div>
@@ -244,7 +249,29 @@ async function loadStatus() {
   );
 }
 
+async function loadTeams() {
+  const teams = await api("/api/teams");
+  $("teamsList").replaceChildren(...(teams.length ? teams.map((t) => el("div", { className: "card" },
+    el("h3", {}, t.name, el("button", { className: "danger", textContent: "Delete", onclick: async () => {
+      if (!confirm(`Delete team ${t.name}?`)) return;
+      addMsg("assistant", (await api(`/api/teams/${encodeURIComponent(t.name)}`, { method: "DELETE" })).result);
+      refresh();
+    } })),
+    el("div", { className: "meta", textContent: t.description || "No description" }),
+    el("div", { className: "tools" }, (t.members.length ? t.members : ["no bots yet"]).map((m) => el("span", { textContent: m }))),
+  )) : [el("div", { className: "meta", textContent: "No teams yet. Press Add team to make one." })]));
+}
+
+$("addTeamBtn").addEventListener("click", async () => {
+  const name = prompt("Team name (e.g. Sales)");
+  if (!name) return;
+  const description = prompt("One-line purpose (optional)") || "";
+  addMsg("assistant", (await api("/api/teams", { method: "POST", body: { name, description } })).result);
+  refresh();
+});
+
 async function loadTeam() {
+  await loadTeams();
   const bots = await api("/api/team");
   $("teamList").replaceChildren(...(bots.length ? bots.map((b) => el("div", { className: "card" },
     el("h3", {}, b.name, el("button", { className: "danger", textContent: "Fire", onclick: async () => {

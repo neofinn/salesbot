@@ -11,6 +11,16 @@ from typing import Any
 import aiosqlite
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS teams (
+    name TEXT PRIMARY KEY,
+    description TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_teams (
+    team TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    PRIMARY KEY (team, agent)
+);
 CREATE TABLE IF NOT EXISTS agents (
     name TEXT PRIMARY KEY,
     role TEXT NOT NULL,
@@ -18,7 +28,8 @@ CREATE TABLE IF NOT EXISTS agents (
     model TEXT NOT NULL,
     tools TEXT NOT NULL,
     active INTEGER NOT NULL DEFAULT 1,
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    team TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -96,6 +107,7 @@ class AgentSpec:
     system_prompt: str
     model: str
     tools: list[str] = field(default_factory=list)
+    team: str = ""
 
 
 class Store:
@@ -109,6 +121,11 @@ class Store:
         self._db = await aiosqlite.connect(self.path)
         self._db.row_factory = aiosqlite.Row
         await self._db.executescript(SCHEMA)
+        # Migrations for databases created before teams existed.
+        async with self._db.execute("PRAGMA table_info(agents)") as cur:
+            cols = {r["name"] for r in await cur.fetchall()}
+        if "team" not in cols:
+            await self._db.execute("ALTER TABLE agents ADD COLUMN team TEXT NOT NULL DEFAULT ''")
         await self._db.commit()
         return self
 
@@ -127,9 +144,10 @@ class Store:
 
     async def add_agent(self, spec: AgentSpec) -> None:
         await self.db.execute(
-            "INSERT OR REPLACE INTO agents (name, role, system_prompt, model, tools, active, created_at)"
-            " VALUES (?, ?, ?, ?, ?, 1, ?)",
-            (spec.name, spec.role, spec.system_prompt, spec.model, json.dumps(spec.tools), time.time()),
+            "INSERT OR REPLACE INTO agents (name, role, system_prompt, model, tools, active, created_at, team)"
+            " VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
+            (spec.name, spec.role, spec.system_prompt, spec.model, json.dumps(spec.tools), time.time(),
+             getattr(spec, "team", "") or ""),
         )
         await self.db.commit()
 
@@ -152,6 +170,54 @@ class Store:
         cur = await self.db.execute("UPDATE agents SET active = 0 WHERE name = ? AND active = 1", (name,))
         await self.db.commit()
         return cur.rowcount > 0
+
+    # --- teams ------------------------------------------------------------
+
+    async def add_team(self, name: str, description: str = "") -> None:
+        await self.db.execute(
+            "INSERT OR REPLACE INTO teams (name, description, created_at) VALUES (?, ?, ?)",
+            (name, description, time.time()),
+        )
+        await self.db.commit()
+
+    async def list_teams(self) -> list[dict]:
+        async with self.db.execute("SELECT * FROM teams ORDER BY created_at") as cur:
+            rows = await cur.fetchall()
+        return [dict(r) for r in rows]
+
+    async def get_team(self, name: str) -> dict | None:
+        async with self.db.execute("SELECT * FROM teams WHERE name = ?", (name,)) as cur:
+            row = await cur.fetchone()
+        return dict(row) if row else None
+
+    async def delete_team(self, name: str) -> bool:
+        cur = await self.db.execute("DELETE FROM teams WHERE name = ?", (name,))
+        await self.db.execute("UPDATE agents SET team = '' WHERE team = ?", (name,))
+        await self.db.execute("DELETE FROM agent_teams WHERE team = ?", (name,))
+        await self.db.commit()
+        return cur.rowcount > 0
+
+    async def add_agent_to_team(self, team: str, agent: str) -> bool:
+        if await self.get_team(team) is None:
+            return False
+        await self.db.execute("INSERT OR REPLACE INTO agent_teams (team, agent) VALUES (?, ?)", (team, agent))
+        await self.db.execute("UPDATE agents SET team = ? WHERE name = ?", (team, agent))
+        await self.db.commit()
+        return True
+
+    async def remove_agent_from_team(self, team: str, agent: str) -> bool:
+        cur = await self.db.execute("DELETE FROM agent_teams WHERE team = ? AND agent = ?", (team, agent))
+        await self.db.execute("UPDATE agents SET team = '' WHERE name = ? AND team = ?", (agent, team))
+        await self.db.commit()
+        return cur.rowcount > 0
+
+    async def list_team_agents(self, team: str) -> list[AgentSpec]:
+        async with self.db.execute(
+            "SELECT a.* FROM agents a JOIN agent_teams t ON t.agent = a.name"
+            " WHERE t.team = ? AND a.active = 1 ORDER BY a.created_at", (team,)
+        ) as cur:
+            rows = await cur.fetchall()
+        return [_row_to_spec(r) for r in rows]
 
     # --- task log ---------------------------------------------------------
 
@@ -423,6 +489,7 @@ def _row_to_spec(row: aiosqlite.Row) -> AgentSpec:
         system_prompt=row["system_prompt"],
         model=row["model"],
         tools=json.loads(row["tools"]),
+        team=(row["team"] if "team" in row.keys() else ""),
     )
 
 

@@ -59,6 +59,15 @@ class HireIn(BaseModel):
     job_description: str
 
 
+class TeamIn(BaseModel):
+    name: str
+    description: str = ""
+
+
+class TeamMemberIn(BaseModel):
+    agent: str
+
+
 class TestIn(BaseModel):
     provider: str
 
@@ -201,6 +210,30 @@ def create_app(team: Team) -> FastAPI:
         return [
             {"name": b.name, "role": b.role, "model": b.model, "tools": b.tools} for b in await team.roster()
         ]
+
+    @app.get("/api/teams", dependencies=api)
+    async def teams() -> list[dict[str, Any]]:
+        return [
+            {"name": t["name"], "description": t["description"],
+             "members": [b.name for b in await team.store.list_team_agents(t["name"])]}
+            for t in await team.store.list_teams()
+        ]
+
+    @app.post("/api/teams", dependencies=api)
+    async def add_team(body: TeamIn) -> dict[str, Any]:
+        return {"result": await team.add_team(body.name, body.description)}
+
+    @app.delete("/api/teams/{name}", dependencies=api)
+    async def delete_team(name: str) -> dict[str, Any]:
+        return {"result": await team.delete_team(name)}
+
+    @app.post("/api/teams/{name}/members", dependencies=api)
+    async def add_member(name: str, body: TeamMemberIn) -> dict[str, Any]:
+        return {"result": await team.add_to_team(name, body.agent)}
+
+    @app.delete("/api/teams/{name}/members/{agent}", dependencies=api)
+    async def remove_member(name: str, agent: str) -> dict[str, Any]:
+        return {"result": await team.remove_from_team(name, agent)}
 
     @app.post("/api/team/hire", dependencies=api)
     async def hire(body: HireIn) -> dict[str, str]:
