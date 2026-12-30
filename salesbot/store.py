@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -94,6 +95,45 @@ CREATE TABLE IF NOT EXISTS chat_memory (
     summary TEXT NOT NULL,
     upto_id INTEGER NOT NULL,
     updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS freight_prospects (
+    lead_id INTEGER PRIMARY KEY,
+    company_key TEXT NOT NULL,
+    country TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL DEFAULT '',
+    products TEXT NOT NULL DEFAULT '',
+    size TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    email_basis TEXT NOT NULL DEFAULT 'public_record',
+    email_source TEXT NOT NULL DEFAULT '',
+    lanes TEXT NOT NULL DEFAULT '',
+    trailer TEXT NOT NULL DEFAULT '',
+    volume TEXT NOT NULL DEFAULT '',
+    step INTEGER NOT NULL DEFAULT 0,
+    next_due TEXT
+);
+CREATE INDEX IF NOT EXISTS freight_due ON freight_prospects (next_due);
+CREATE INDEX IF NOT EXISTS freight_key ON freight_prospects (company_key, country);
+CREATE TABLE IF NOT EXISTS freight_touches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lead_id INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS freight_lessons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lesson TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS opt_outs (
+    value TEXT PRIMARY KEY,
+    reason TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL
 );
 """
 
@@ -454,6 +494,25 @@ class Store:
         await self.db.commit()
         return cur.rowcount > 0
 
+    async def opted_out(self, address: str) -> bool:
+        """Whether an email address, its company domain, or a phone number asked not to be contacted."""
+        values = opt_out_values(address)
+        marks = ", ".join("?" * len(values))
+        async with self.db.execute(f"SELECT 1 FROM opt_outs WHERE value IN ({marks})", values) as cur:
+            return await cur.fetchone() is not None
+
+    async def opt_out(self, address: str, reason: str = "") -> None:
+        await self.db.execute("INSERT OR IGNORE INTO opt_outs (value, reason, created_at) VALUES (?, ?, ?)",
+                              (opt_out_values(address)[0], reason, time.time()))
+        await self.db.commit()
+
+    async def move_freight(self, old_id: int, new_id: int) -> None:
+        """Keep the freight history when two contacts are merged."""
+        await self.db.execute("UPDATE freight_touches SET lead_id = ? WHERE lead_id = ?", (new_id, old_id))
+        await self.db.execute("UPDATE OR IGNORE freight_prospects SET lead_id = ? WHERE lead_id = ?", (new_id, old_id))
+        await self.db.execute("DELETE FROM freight_prospects WHERE lead_id = ?", (old_id,))
+        await self.db.commit()
+
     async def pending_before(self, before: float) -> list[dict[str, Any]]:
         async with self.db.execute(
             "SELECT * FROM pending_actions WHERE status = 'pending' AND created_at < ? ORDER BY id", (before,)
@@ -480,6 +539,16 @@ class Store:
         async with self.db.execute(sql, params) as cur:
             rows = await cur.fetchall()
         return [{k: r[k] for k in ("id", *LEAD_FIELDS)} for r in rows]
+
+
+def opt_out_values(address: str) -> list[str]:
+    """The forms an opt-out can be stored under, most specific first."""
+    value = address.strip().lower().lstrip("@")
+    if not re.search(r"[a-z]", value):
+        return [re.sub(r"\D", "", value)[-10:]]
+    domain = value.rpartition("@")[2]
+    parts = domain.split(".")
+    return list(dict.fromkeys([value, *(".".join(parts[i:]) for i in range(len(parts) - 1))]))
 
 
 def _row_to_spec(row: aiosqlite.Row) -> AgentSpec:

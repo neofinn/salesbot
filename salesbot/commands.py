@@ -12,6 +12,7 @@ Commands:
   /team              list bots on the team
   /hire <job>        hire a new bot for a job description
   /fire <name>       retire a bot
+  /freight           set up the freight sales team
   /pending           emails/texts waiting for your approval
   /approve <id>      send a queued email/text
   /reject <id>       discard a queued email/text
@@ -39,6 +40,8 @@ async def run_command(team: Team, chat_id: str, text: str) -> str | None:
         return await team.hire(arg) if arg else "Usage: /hire <job description>"
     if cmd == "/fire":
         return await team.fire(arg) if arg else "Usage: /fire <bot name>"
+    if cmd == "/freight":
+        return await team.start_freight()
     if cmd == "/pending":
         return await team.pending_summary()
     if cmd in ("/approve", "/reject"):

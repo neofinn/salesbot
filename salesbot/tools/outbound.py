@@ -10,6 +10,8 @@ from typing import Any
 import httpx
 
 from ..config import Settings
+from ..freight import desk
+from ..store import Store
 from .base import Tool, ToolContext, ToolError, schema, string
 
 
@@ -57,28 +59,38 @@ async def deliver_sms(settings: Settings, payload: dict[str, Any]) -> str:
 DELIVERERS = {"email": deliver_email, "sms": deliver_sms}
 
 
-async def _queue_or_send(kind: str, payload: dict[str, Any], ctx: ToolContext) -> str:
+async def queue_or_send(kind: str, payload: dict[str, Any], ctx: ToolContext) -> str:
+    if await ctx.store.opted_out(payload["to"]):
+        raise ToolError(f"{payload['to']} asked not to be contacted.")
     if ctx.settings.require_approval:
         action_id = await ctx.store.add_pending(kind, payload, ctx.agent_name)
         return (
             f"Queued {kind} to {payload['to']} for human approval as action #{action_id}. "
             "It will be sent once the owner approves it."
         )
-    return await DELIVERERS[kind](ctx.settings, payload)
+    return await execute_action(ctx.settings, ctx.store, kind, payload)
 
 
-async def execute_action(settings: Settings, kind: str, payload: dict[str, Any]) -> str:
-    """Run an approved action from the queue."""
-    return await DELIVERERS[kind](settings, payload)
+async def execute_action(settings: Settings, store: Store, kind: str, payload: dict[str, Any]) -> str:
+    """Send an email or text, unless they opted out while it waited. Freight emails are checked and logged."""
+    if await store.opted_out(payload["to"]):
+        raise ToolError(f"{payload['to']} asked not to be contacted.")
+    lead_id = payload.get("lead_id")
+    if lead_id:
+        await desk.before_send(store, settings, payload)
+    result = await DELIVERERS[kind](settings, payload)
+    if lead_id:
+        await desk.log(store, lead_id, "email", "sent", payload["subject"])
+    return result
 
 
 async def _send_email(args: dict[str, Any], ctx: ToolContext) -> str:
     payload = {"to": args["to"], "subject": args["subject"], "body": args["body"]}
-    return await _queue_or_send("email", payload, ctx)
+    return await queue_or_send("email", payload, ctx)
 
 
 async def _send_sms(args: dict[str, Any], ctx: ToolContext) -> str:
-    return await _queue_or_send("sms", {"to": args["to"], "body": args["body"]}, ctx)
+    return await queue_or_send("sms", {"to": args["to"], "body": args["body"]}, ctx)
 
 
 SEND_EMAIL = Tool(

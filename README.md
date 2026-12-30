@@ -103,9 +103,44 @@ Commands (web chat, Telegram and terminal chat):
 | `/team` | List the bots on the team |
 | `/hire <job>` | Hire a bot for a job description (Recruiter + CTO + HR) |
 | `/fire <name>` | Retire a bot |
+| `/freight` | Set up the freight sales team |
 | `/pending` | Emails and texts waiting for your approval |
 | `/approve <id>` / `/reject <id>` | Send or discard a queued email/text |
 | `/reset` | Clear the Manager's memory of this chat |
+
+## Freight brokerage sales
+
+The **Freight** tab is a prospecting desk for a freight brokerage in the USA and Canada. Press *Set up the freight
+sales team*, or send `/freight`, to add three bots:
+
+| Bot | Job |
+|---|---|
+| `freight_prospector` | Finds shippers with full truckloads (FTL) and containers (FCL), and the person who books them |
+| `freight_sales_rep` | Emails them, prepares call sheets, follows up and records what they ship |
+| `freight_coach` | Practice calls, feedback, and what is getting answers |
+
+**Setup:** fill in *Connections, Freight brokerage* (company, address, reply contact, broker authority) and Email.
+No freight email goes out without them. Have your broker authority active before you sell.
+
+**A day's work**
+
+1. *Find shippers.* Pick a source, product and state. The same search again brings the next companies.
+   - US companies running their own trucks (FMCSA): phone, and usually email.
+   - US food suppliers to USDA, and Canadian importers of US goods: names and places. The prospector finds the contact.
+2. *Email everyone due today*, then read and send them from Approvals. The limit is 50 a day unless you change it.
+   Raise it slowly, because mail services block new senders who send too much.
+3. Work *Reach today*. Call, then press what happened, and the next follow-up is set: seven calls and emails over
+   30 days, then a 90-day rest.
+4. *Teach the team.* The bots read the playbook (`salesbot/freight/playbook/`) and your own lessons before every task.
+   You can also tell the Manager: "Teach the freight team: ask produce shippers about Friday loads first."
+
+**Built-in rules**
+
+- Anyone who opts out, by email, phone or whole company domain, is blocked for every bot and dropped from the queue.
+  Someone must read replies and press *Do not contact* when a person asks to stop.
+- Canadian companies are not emailed until you record how they consented, as Canada's anti-spam law requires. Call them.
+- At least three days between emails to one company. Every email carries your details and an opt-out line.
+- The bots do not make phone calls or price loads. A person does.
 
 ## API router and free API hunter
 

@@ -3,6 +3,7 @@ content (scribe, video producer), maintenance, and the worker bots they hire."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -10,10 +11,11 @@ import re
 import time
 from typing import Any
 
-from .. import codebook, connections, maintenance
+from .. import codebook, connections, freight, maintenance
 from ..config import Settings
 from ..apps import AppSpec, slugify
 from ..apps import validate as validate_app
+from ..freight import desk
 from ..llm import LLMError, LLMGateway, Message
 from ..media import video as videos
 from ..store import AgentSpec, Store
@@ -73,6 +75,10 @@ lead generation, reporting and admin. The owner talks to you in chat. Your job:
   fixes only when the owner wants them.
 - Ask the Git Hunter (ask_git_hunter) to find open-source GitHub repositories that fit the owner's work:
   libraries, tools, apps or templates to use, with how well each fits and how alive and safe it is.
+- Freight brokerage sales: start_freight_team sets up three bots. freight_prospector finds shippers with truckload
+  (FTL) and container (FCL) freight, freight_sales_rep emails them, prepares calls and follows up, freight_coach
+  teaches selling and runs practice calls. When the owner says how freight sales should be done, save it with
+  teach_freight_team so the bots follow it from then on.
 - Report back to the owner concisely: what was done, by whom, results, and anything awaiting their
   approval (emails and texts may be queued for approval; mention the action numbers).
 Check list_team before delegating or hiring. Do the work through the team, not yourself.
@@ -211,6 +217,7 @@ class Team:
         self.store = store
         self.gateway = gateway
         self._memory_tasks: set = set()
+        self._sending = asyncio.Lock()  # so two clicks cannot send the same message twice
 
     # --- connections --------------------------------------------------------
 
@@ -280,6 +287,11 @@ class Team:
                            ["request"]),
                     lambda args, ctx: self.git_hunter().run(args["request"]),
                 ),
+                Tool("start_freight_team", "Set up the freight sales bots, or refresh them to the latest version.", schema({}),
+                     lambda args, ctx: self.start_freight()),
+                Tool("teach_freight_team", "Save one of the owner's lessons on selling freight. Every freight bot reads it "
+                     "before each task.", schema({"lesson": string("The owner's lesson, in one or two sentences")}, ["lesson"]),
+                     lambda args, ctx: self.teach_freight(args["lesson"])),
                 Tool("list_team", "List the bots currently on the team.", schema({}), self._tool_list_team),
                 Tool("list_teams", "List the teams and which bots are on each.", schema({}), self._tool_list_teams),
                 Tool("add_team", "Create a new team that bots can be assigned to.",
@@ -483,12 +495,13 @@ class Team:
             raise ToolError(f"No bot named {bot_name!r} on the team.")
         tools = [CATALOG[t] for t in spec.tools if t in CATALOG]
         prompt = spec.system_prompt + UNDERSTAND_FIRST
-        if codebook.is_coding(f"{spec.role} {task}"):
+        if spec.name not in freight.NAMES and codebook.is_coding(f"{spec.role} {task}"):
             # Coding work: the code book's method and the relevant language chapters, plus the lookup tool,
             # so even small fast models write code that runs.
             prompt += "\n\n" + codebook.for_task(task)
             if all(t.name != "code_reference" for t in tools):
                 tools.append(CATALOG["code_reference"])
+        prompt += freight.lessons_for(spec, [x["lesson"] for x in await desk.lessons(self.store)])
         working = AgentSpec(spec.name, spec.role, prompt, spec.model, spec.tools)
         agent = Agent(working, tools, self.gateway, self.settings, self.store)
         task_id = await self.store.log_task(bot_name, task)
@@ -696,16 +709,66 @@ class Team:
         return problems
 
     async def approve(self, action_id: int) -> str:
+        async with self._sending:
+            return await self._approve(action_id)
+
+    async def _approve(self, action_id: int) -> str:
         action = await self.store.get_pending(action_id)
         if action is None or action["status"] != "pending":
             return f"No pending action #{action_id}."
         try:
-            result = await execute_action(self.settings, action["kind"], action["payload"])
+            result = await execute_action(self.settings, self.store, action["kind"], action["payload"])
+        except desk.FreightError as exc:
+            return f"Action #{action_id} not sent and still waiting: {exc}"
         except Exception as exc:
             await self.store.resolve_pending(action_id, "failed", str(exc))
             return f"Action #{action_id} failed: {exc}"
         await self.store.resolve_pending(action_id, "sent", result)
         return f"Action #{action_id}: {result}"
+
+    async def approve_freight(self, action_ids: list[int]) -> str:
+        """Send the freight emails the owner looked at. The rest stay in the queue when one cannot go."""
+        async with self._sending:
+            return await self._approve_freight(action_ids)
+
+    async def _approve_freight(self, action_ids: list[int]) -> str:
+        sent, stopped = 0, []
+        for action_id in action_ids:
+            action = await self.store.get_pending(action_id)
+            if not action or action["status"] != "pending" or not action["payload"].get("lead_id"):
+                continue
+            try:
+                result = await execute_action(self.settings, self.store, action["kind"], action["payload"])
+            except (desk.FreightError, ToolError) as exc:
+                stopped.append(f"#{action_id}: {exc}")
+                continue
+            except Exception as exc:  # the mail server is down or refused us: the others would fail too
+                stopped.append(f"#{action_id}: {type(exc).__name__}: {exc}")
+                break
+            await self.store.resolve_pending(action_id, "sent", result)
+            sent += 1
+        return f"{sent} sent." + (f" {len(stopped)} not sent and still waiting: {' | '.join(stopped[:5])}" if stopped else "")
+
+    async def start_freight(self) -> str:
+        for spec in freight.bots(self.settings.default_model):
+            current = await self.store.get_agent(spec.name)
+            if current:
+                spec.model = current.model  # keep a model the owner or CTO chose
+            await self.store.add_agent(spec)
+        if await self.store.get_team(freight.TEAM) is None:
+            await self.store.add_team(freight.TEAM, "Finds and wins truckload and container freight")
+        for name in freight.NAMES:
+            await self.store.add_agent_to_team(freight.TEAM, name)
+        missing = desk.setup_problems(self.settings)
+        return f"The freight sales team is ready: {', '.join(freight.NAMES)}." + (
+            f" Before it can email, fill in Connections, Freight brokerage: {', '.join(missing)}." if missing else "")
+
+    async def teach_freight(self, lesson: str) -> str:
+        try:
+            await desk.teach(self.store, lesson)
+        except desk.FreightError as exc:
+            raise ToolError(str(exc)) from exc
+        return "Saved. The freight bots will follow it from their next task."
 
     async def reject(self, action_id: int) -> str:
         if await self.store.resolve_pending(action_id, "rejected"):

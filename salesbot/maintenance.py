@@ -102,6 +102,7 @@ async def merge_duplicates(store: Store) -> int:
         if patch:
             await store.update_lead(keep["id"], **patch)
         for x in rest:
+            await store.move_freight(x["id"], keep["id"])
             await store.delete_lead(x["id"])
             merged += 1
     return merged

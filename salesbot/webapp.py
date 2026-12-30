@@ -22,16 +22,21 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from pydantic import BaseModel
 
 from .agents import Team
+from . import freight
 from .apps import AppSpec
 from .apps.icons import icon_png
 from .apps.native import project_zip
 from .apps.pwa import SERVICE_WORKER, head_tags, manifest
 from .commands import run_command
 from .connections import PROVIDER_LABELS
+from .freight import desk, sources
 from .llm import Message
 from .llm.hunter import hunt, load_hunt
 from .media.video import from_dict as video_from_dict
 from .media.video import render_mp4
+
+from .tools import ToolContext, ToolError
+from .tools.freight import send_batch
 
 log = logging.getLogger(__name__)
 COOKIE = "salesbot_token"
@@ -70,6 +75,34 @@ class TeamMemberIn(BaseModel):
 
 class TestIn(BaseModel):
     provider: str
+
+
+class FindIn(BaseModel):
+    source: str
+    product: str
+    state: str = ""
+    limit: int = 50
+
+
+class TouchIn(BaseModel):
+    lead_id: int
+    outcome: str
+    note: str = ""
+    follow_up: str = ""
+
+
+class BatchIn(BaseModel):
+    subject: str
+    body: str
+    limit: int = 25
+
+
+class IdsIn(BaseModel):
+    ids: list[int]
+
+
+class LessonIn(BaseModel):
+    lesson: str
 
 
 def create_app(team: Team) -> FastAPI:
@@ -312,6 +345,66 @@ def create_app(team: Team) -> FastAPI:
         except Exception as exc:  # report any provider failure to the UI
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:500]}
         return {"ok": True, "reply": resp.text[:200]}
+
+    # --- freight sales ----------------------------------------------------------
+
+    @app.exception_handler(desk.FreightError)
+    async def freight_error(request: Request, exc: desk.FreightError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+
+    @app.get("/api/freight", dependencies=api)
+    async def freight_home() -> dict[str, Any]:
+        store = team.store
+        return {
+            "started": await store.get_agent(freight.NAMES[0]) is not None,
+            "missing": desk.setup_problems(team.settings),
+            "results": await desk.results(store),
+            "due": await desk.due(store, 25),
+            "lessons": await desk.lessons(store),
+            "chapters": list(freight.CHAPTERS),
+            "cargo": list(sources.CARGO),
+            "email": {"subject": desk.SUBJECT, "body": desk.BODY},
+        }
+
+    @app.post("/api/freight/start", dependencies=api)
+    async def freight_start() -> dict[str, str]:
+        return {"result": await team.start_freight()}
+
+    @app.post("/api/freight/find", dependencies=api)
+    async def freight_find(body: FindIn) -> dict[str, int]:
+        return {"added": await desk.find(team.store, team.settings, body.source, body.product, body.state, body.limit)}
+
+    @app.post("/api/freight/call", dependencies=api)
+    async def freight_call(body: TouchIn) -> dict[str, Any]:
+        if body.outcome == "opt_out":
+            return {"status": "lost", "next": None, "result": await desk.opt_out(team.store, lead_id=body.lead_id)}
+        return await desk.log(team.store, body.lead_id, "call", body.outcome, body.note, body.follow_up)
+
+    @app.post("/api/freight/emails", dependencies=api)
+    async def freight_emails(body: BatchIn) -> dict[str, str]:
+        ctx = ToolContext(team.settings, team.store, "owner")
+        try:
+            return {"result": await send_batch(ctx, body.subject, body.body, body.limit)}
+        except ToolError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/freight/approve", dependencies=api)
+    async def freight_approve(body: IdsIn) -> dict[str, str]:
+        return {"result": await team.approve_freight(body.ids)}
+
+    @app.post("/api/freight/lessons", dependencies=api)
+    async def freight_teach(body: LessonIn) -> dict[str, int]:
+        return {"id": await desk.teach(team.store, body.lesson)}
+
+    @app.delete("/api/freight/lessons/{lesson_id}", dependencies=api)
+    async def freight_forget(lesson_id: int) -> dict[str, bool]:
+        return {"ok": await desk.forget(team.store, lesson_id)}
+
+    @app.get("/api/freight/playbook/{chapter}", dependencies=api)
+    async def freight_playbook(chapter: str) -> dict[str, str]:
+        if chapter not in freight.CHAPTERS:
+            raise HTTPException(status_code=404, detail="No such chapter")
+        return {"text": freight.chapter(chapter)}
 
     # --- the Scribe's notes and the Video Producer's videos ----------------------
 

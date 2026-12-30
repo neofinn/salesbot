@@ -5,6 +5,7 @@ from __future__ import annotations
 from .base import Tool, ToolContext, ToolError
 from .codebook import CODE_REFERENCE
 from .crm import CRM_ADD_LEAD, CRM_EXPORT_CSV, CRM_FIND_LEADS, CRM_UPDATE_LEAD
+from .freight import FREIGHT_TOOLS
 from .github import GITHUB_REPO, GITHUB_SEARCH
 from .openclaw import OPENCLAW_BROWSE
 from .stocks import STOCK_ANALYZE, STOCK_FILTER, STOCK_SCREEN
@@ -29,6 +30,7 @@ CATALOG: dict[str, Tool] = {
         CRM_UPDATE_LEAD,
         CRM_FIND_LEADS,
         CRM_EXPORT_CSV,
+        *FREIGHT_TOOLS,
     )
 }
 

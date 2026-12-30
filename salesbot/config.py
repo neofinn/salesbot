@@ -95,6 +95,13 @@ class Settings:
     # The address phones use to reach this server (https://...), for app links and native apps.
     public_url: str = ""
 
+    # Freight brokerage details, printed on every freight email. Emails wait until all are filled in.
+    freight_company: str = ""
+    freight_address: str = ""
+    freight_contact: str = ""
+    freight_authority: str = ""
+    freight_daily_emails: int = 50
+
     data_dir: str = "data"
     # When true, emails and SMS are queued for human approval instead of sent.
     require_approval: bool = True
@@ -146,6 +153,11 @@ class Settings:
             web_host=_env("SALESBOT_WEB_HOST", cls.web_host),
             web_port=int(_env("PORT", _env("SALESBOT_WEB_PORT", "8000"))),
             public_url=_env("SALESBOT_PUBLIC_URL").rstrip("/"),
+            freight_company=_env("FREIGHT_COMPANY"),
+            freight_address=_env("FREIGHT_ADDRESS"),
+            freight_contact=_env("FREIGHT_CONTACT"),
+            freight_authority=_env("FREIGHT_AUTHORITY"),
+            freight_daily_emails=int(_env("FREIGHT_DAILY_EMAILS", "50")),
             data_dir=_env("SALESBOT_DATA_DIR", cls.data_dir),
             require_approval=_env_bool("SALESBOT_REQUIRE_APPROVAL", True),
             auto_refine=_env_bool("SALESBOT_AUTO_REFINE", True),

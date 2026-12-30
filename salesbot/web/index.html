@@ -26,7 +26,7 @@
   .pill.on { color: var(--ok); }
   .pill.off { color: var(--muted); text-decoration: line-through; }
   main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; padding: 16px 20px; height: calc(100vh - 58px); }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; height: auto; padding: 12px 16px; } .chat { height: 70vh; } }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); height: auto; padding: 12px 16px; } .chat { height: 70vh; } }
   @media (max-width: 600px) { header { padding: 10px 16px; } header h1 { flex: 1; } .pills { order: 3; flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; } .pill { white-space: nowrap; } }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; min-height: 0; }
   .chat .log { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
@@ -42,7 +42,7 @@
   button.ghost { background: var(--chip); color: var(--text); }
   button.danger { background: transparent; color: var(--bad); padding: 4px 8px; }
   button:disabled { opacity: .5; cursor: default; }
-  .tabs { display: flex; border-bottom: 1px solid var(--line); }
+  .tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--line); }
   .tabs button { flex: 1; background: transparent; color: var(--muted); border-radius: 0; padding: 12px 6px; border-bottom: 2px solid transparent; }
   .tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
   .badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--warn); color: #fff; font-size: 11px; }
@@ -60,6 +60,18 @@
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 500; }
+  .fgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+  .fgrid label { font-size: 13px; color: var(--muted); display: grid; gap: 3px; min-width: 0; }
+  .fgrid input, .fgrid textarea, .fgrid select { width: 100%; min-width: 0; }
+  .fgrid .wide { grid-column: 1 / -1; }
+  select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .tabs button { white-space: nowrap; }
+  .card h3 .pill { flex: none; font-weight: 400; margin-left: 8px; }
+  .stats { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+  .stats b { display: block; font-size: 20px; }
+  .outcomes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .outcomes button { padding: 6px 10px; font-size: 13px; }
+  .card input.note { width: 100%; margin-top: 8px; padding: 7px 10px; }
   .hire { display: flex; gap: 8px; margin-bottom: 12px; }
   dialog { width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); }
   dialog::backdrop { background: #0007; }
@@ -103,6 +115,7 @@
   <section>
     <div class="tabs">
       <button data-tab="team" class="active">Team</button>
+      <button data-tab="freight">Freight</button>
       <button data-tab="pending">Approvals<span class="badge" id="pendingCount" hidden></span></button>
       <button data-tab="leads">Leads</button>
       <button data-tab="apps">Apps</button>
@@ -121,6 +134,41 @@
       </div>
       <div id="teamsList"></div>
       <div id="teamList"></div>
+    </div>
+    <div class="pane" id="freight">
+      <div id="freightTop"></div>
+      <form class="card" id="findForm">
+        <h3>Find shippers</h3>
+        <div class="fgrid">
+          <label class="wide">Where<select id="findSource">
+            <option value="us_fleets">US companies with their own trucks</option>
+            <option value="usda_suppliers">US food suppliers to USDA</option>
+            <option value="canada_importers">Canadian importers of US goods</option></select></label>
+          <label>Product<input id="findProduct" list="cargo" value="food" required></label>
+          <label>State or province<input id="findState" maxlength="2" placeholder="All"></label>
+          <label>How many<input id="findLimit" type="number" min="1" max="1000" value="50"></label>
+        </div>
+        <datalist id="cargo"></datalist>
+        <button id="findBtn">Add shippers</button> <span class="meta" id="findResult"></span>
+      </form>
+      <details class="card"><summary>Email everyone due today</summary>
+        <p class="meta">Writes one email per company for you to approve. {company}, {greeting}, {reason}, {products}, {city} and {state} fill in by themselves.</p>
+        <form id="batchForm" class="fgrid">
+          <label class="wide">Subject<input id="batchSubject" required></label>
+          <label class="wide">Message<textarea id="batchBody" rows="8" required></textarea></label>
+          <label>How many<input id="batchLimit" type="number" min="1" max="200" value="25"></label>
+          <div class="wide"><button id="batchBtn">Write emails</button> <span class="meta" id="batchResult"></span></div>
+        </form>
+      </details>
+      <h3>Reach today</h3>
+      <div id="dueList"></div>
+      <details class="card"><summary>Teach the team</summary>
+        <p class="meta">The bots read the playbook and your lessons before every task.</p>
+        <form id="lessonForm" class="hire"><input id="lessonInput" maxlength="500" placeholder="e.g. Ask produce shippers about Friday loads first" required><button>Teach</button></form>
+        <div id="lessonList"></div>
+        <div class="tools" id="chapterList"></div>
+        <div class="body" id="chapterText"></div>
+      </details>
     </div>
     <div class="pane" id="pending"><div id="pendingList"></div></div>
     <div class="pane" id="apps">
@@ -167,6 +215,9 @@
     <h3>OpenClaw browser agent</h3>
     <p style="color: var(--muted); font-size: 13px; margin: 0 0 8px">Lets the Manager and bots with <code>openclaw_browse</code> hand research to your own OpenClaw (formerly Clawdbot). Enable its OpenAI-compatible HTTP endpoint and keep the Gateway on localhost or a private network.</p>
     <div id="fields-openclaw"></div>
+    <h3>Freight brokerage</h3>
+    <p style="color: var(--muted); font-size: 13px; margin: 0 0 8px">Printed on every freight sales email. None goes out until the first four are filled in.</p>
+    <div id="fields-freight"></div>
     <h3>Safety</h3>
     <div id="fields-behaviour"></div>
   </div>
@@ -292,7 +343,15 @@ async function loadPending() {
     addMsg("assistant", (await api(`/api/pending/${id}/${verb}`, { method: "POST" })).result);
     refresh();
   };
-  $("pendingList").replaceChildren(...(items.length ? items.map((a) => el("div", { className: "card" },
+  const freight = items.filter((a) => a.payload.lead_id);
+  const sendAll = el("button", { textContent: `Send these ${freight.length} freight emails`, onclick: async () => {
+    if (!confirm(`Send ${freight.length} freight emails now?`)) return;
+    sendAll.disabled = true; sendAll.textContent = "Sending…";
+    try { addMsg("assistant", (await api("/api/freight/approve", { method: "POST", body: { ids: freight.map((a) => a.id) } })).result); }
+    catch (e) { addMsg("assistant", `Error: ${e.message}`); }
+    refresh();
+  } });
+  $("pendingList").replaceChildren(...(freight.length > 1 ? [el("div", { style: "margin-bottom:10px" }, sendAll)] : []), ...(items.length ? items.map((a) => el("div", { className: "card" },
     el("h3", { textContent: `#${a.id} ${a.kind} to ${a.payload.to}` }),
     el("div", { className: "meta", textContent: `requested by ${a.requested_by}${a.payload.subject ? " · " + a.payload.subject : ""}` }),
     el("div", { className: "body", textContent: a.payload.body }),
@@ -300,6 +359,62 @@ async function loadPending() {
       el("button", { textContent: "Approve & send", onclick: act(a.id, "approve") }),
       el("button", { className: "ghost", textContent: "Reject", onclick: act(a.id, "reject") })),
   )) : [el("div", { className: "meta", textContent: "Nothing waiting for approval." })]));
+}
+
+async function loadFreight() {
+  const f = await api("/api/freight");
+  const stat = (n, label) => el("div", { className: "meta" }, el("b", { textContent: n || 0 }), label);
+  const s = f.results.stages, total = Object.values(s).reduce((a, b) => a + b, 0);
+  const start = el("button", { textContent: "Set up the freight sales team", onclick: async () => {
+    addMsg("assistant", (await api("/api/freight/start", { method: "POST" })).result); refresh();
+  } });
+  $("freightTop").replaceChildren(
+    f.started ? "" : el("div", { className: "card" }, el("p", { textContent: "Three bots that find shippers, write to them, prepare calls and coach you." }), start),
+    f.missing.length ? el("div", { className: "notice", textContent: `Before any email goes out, add in Connections, Freight brokerage: ${f.missing.join(", ")}.` }) : "",
+    el("div", { className: "stats", style: "margin-top:10px" }, stat(total, "shippers"), stat(f.results.due_today, "due today"),
+      stat(f.results.calls_today, "calls today"), stat(f.results.emails_today, "emails today"), stat(s.qualified, "interested"), stat(s.won, "customers")));
+  $("cargo").replaceChildren(...f.cargo.map((c) => el("option", { value: c })));
+  if (!$("batchSubject").value) { $("batchSubject").value = f.email.subject; $("batchBody").value = f.email.body; }
+  $("dueList").replaceChildren(...(f.due.length ? f.due.map(dueCard) : [el("div", { className: "meta", textContent: "Nobody is due today. Add shippers above." })]));
+  $("lessonList").replaceChildren(...f.lessons.map((l) => el("div", { className: "row", style: "align-items:center;margin-bottom:6px" },
+    el("span", { style: "flex:1", textContent: l.lesson }), delButton(`/api/freight/lessons/${l.id}`, loadFreight))));
+  $("chapterList").replaceChildren(...f.chapters.map((c) => el("button", { type: "button", className: "ghost", textContent: c, onclick: async () => {
+    $("chapterText").textContent = (await api(`/api/freight/playbook/${c}`)).text;
+  } })));
+}
+
+function dueCard(p) {
+  const note = el("input", { className: "note", placeholder: "What did they say?" });
+  const done = (outcome) => async (e) => {
+    let follow_up = "";
+    if (outcome === "call_back") {
+      follow_up = prompt("Call back on which date? (YYYY-MM-DD)") || "";
+      if (!follow_up) return;
+    }
+    e.target.disabled = true;
+    try { await api("/api/freight/call", { method: "POST", body: { lead_id: p.lead_id, outcome, note: note.value, follow_up } }); }
+    catch (err) { alert(err.message); e.target.disabled = false; return; }
+    loadFreight(); loadLeads(); loadPending();
+  };
+  const btn = (outcome, label) => el("button", { type: "button", className: "ghost", textContent: label, onclick: done(outcome) });
+  return el("div", { className: "card" },
+    el("h3", {}, p.company, el("span", { className: "pill", textContent: p.do })),
+    el("div", { className: "meta", textContent: [[p.city, p.state].filter(Boolean).join(", "), p.products, p.trailer, p.size, p.lanes, p.volume].filter(Boolean).join(" · ") }),
+    el("div", {}, p.name, p.phone ? " · " : "", p.phone ? el("a", { href: `tel:${p.phone}`, textContent: p.phone }) : "", p.email ? ` · ${p.email}` : ""),
+    p.notes ? el("div", { className: "meta", textContent: p.notes }) : null,
+    note,
+    el("div", { className: "outcomes" }, btn("no_answer", "No answer"), btn("voicemail", "Voicemail"), btn("call_back", "Call back"),
+      btn("interested", "Interested"), btn("not_interested", "Not interested"), btn("opt_out", "Do not contact")));
+}
+
+function freightForm(id, button, result, run) {
+  $(id).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $(button).disabled = true; $(result).textContent = "Working…";
+    try { $(result).textContent = await run(); } catch (err) { $(result).textContent = err.message; }
+    $(button).disabled = false;
+    loadFreight(); loadPending(); loadLeads();
+  });
 }
 
 async function loadLeads() {
@@ -374,6 +489,7 @@ function refresh() {
   loadStatus().catch(console.error);
   loadTeam().catch(console.error);
   loadPending().catch(console.error);
+  loadFreight().catch(console.error);
   loadLeads().catch(console.error);
   loadApps().catch(console.error);
   loadNotes().catch(console.error);
@@ -415,6 +531,18 @@ $("hireForm").addEventListener("submit", async (e) => {
   } catch (err) { wait.remove(); addMsg("assistant", `Error: ${err.message}`); }
   refresh();
 });
+freightForm("findForm", "findBtn", "findResult", async () => {
+  const { added } = await api("/api/freight/find", { method: "POST", body: { source: $("findSource").value, product: $("findProduct").value, state: $("findState").value, limit: Number($("findLimit").value) } });
+  return added ? `Added ${added} new shippers.` : "No new shippers. Try another product or state.";
+});
+freightForm("batchForm", "batchBtn", "batchResult", async () =>
+  (await api("/api/freight/emails", { method: "POST", body: { subject: $("batchSubject").value, body: $("batchBody").value, limit: Number($("batchLimit").value) } })).result);
+$("lessonForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try { await api("/api/freight/lessons", { method: "POST", body: { lesson: $("lessonInput").value } }); $("lessonInput").value = ""; }
+  catch (err) { alert(err.message); }
+  loadFreight();
+});
 let searchTimer;
 $("leadSearch").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadLeads, 250); });
 
@@ -451,7 +579,7 @@ function fieldRow(f) {
 }
 
 function renderConnections(data) {
-  for (const g of ["ai", "router", "email", "sms", "search", "openclaw", "behaviour"]) {
+  for (const g of ["ai", "router", "email", "sms", "search", "openclaw", "freight", "behaviour"]) {
     $(`fields-${g}`).replaceChildren(...data.fields.filter((f) => f.group === g).map(fieldRow));
   }
   $("provList").replaceChildren(...data.providers.map((p) => {
