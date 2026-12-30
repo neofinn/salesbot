@@ -281,6 +281,13 @@ class Team:
                     lambda args, ctx: self.git_hunter().run(args["request"]),
                 ),
                 Tool("list_team", "List the bots currently on the team.", schema({}), self._tool_list_team),
+                Tool("list_teams", "List the teams and which bots are on each.", schema({}), self._tool_list_teams),
+                Tool("add_team", "Create a new team that bots can be assigned to.",
+                     schema({"name": string("Team name"), "description": string("Optional one-line purpose")}, ["name"]),
+                     self._tool_add_team),
+                Tool("assign_to_team", "Put a bot on a team (it can be on more than one).",
+                     schema({"team": string("Team name"), "bot_name": string("Bot name")}, ["team", "bot_name"]),
+                     self._tool_assign_to_team),
                 Tool(
                     "delegate_task",
                     "Assign a task to a bot on the team and get its result.",
@@ -628,6 +635,45 @@ class Team:
             return f"{bot_name} has been retired."
         return f"No active bot named {bot_name!r}."
 
+    # --- teams -------------------------------------------------------------
+
+    async def add_team(self, name: str, description: str = "") -> str:
+        name = name.strip()
+        if not re.match(r"^[A-Za-z][A-Za-z0-9 _-]{1,31}$", name):
+            return "Team name must be 2-32 characters: letters, digits, spaces, _ or -."
+        if await self.store.get_team(name):
+            return f"A team named {name!r} already exists."
+        await self.store.add_team(name, description.strip())
+        return f"Team {name} created."
+
+    async def delete_team(self, name: str) -> str:
+        if not await self.store.delete_team(name):
+            return f"No team named {name!r}."
+        return f"Team {name} deleted; its bots are now unassigned."
+
+    async def add_to_team(self, team: str, agent: str) -> str:
+        if await self.store.get_team(team) is None:
+            return f"No team named {team!r}."
+        if await self.store.get_agent(agent) is None and agent not in STAFF:
+            return f"No bot named {agent!r} on the team."
+        await self.store.add_agent_to_team(team, agent)
+        return f"{agent} is now on the {team} team."
+
+    async def remove_from_team(self, team: str, agent: str) -> str:
+        if not await self.store.remove_agent_from_team(team, agent):
+            return f"{agent} is not on the {team} team."
+        return f"{agent} removed from the {team} team."
+
+    async def teams_summary(self) -> str:
+        teams = await self.store.list_teams()
+        if not teams:
+            return "No teams yet. Add one with add_team, then assign bots with assign_to_team."
+        lines = []
+        for t in teams:
+            members = [b.name for b in await self.store.list_team_agents(t["name"])]
+            lines.append(f"- {t['name']}: {', '.join(members) or '(no bots yet)'}")
+        return "\n".join(lines)
+
     async def validate(self, spec: AgentSpec) -> list[str]:
         problems = []
         if not NAME_RE.match(spec.name):
@@ -687,6 +733,15 @@ class Team:
         if not bots:
             return "The team has no worker bots yet. Use hire_bot to add one."
         return "\n".join(f"- {b.name}: {b.role} [model {b.model}; tools {', '.join(b.tools) or 'none'}]" for b in bots)
+
+    async def _tool_list_teams(self, args: dict[str, Any], ctx: ToolContext) -> str:
+        return await self.teams_summary()
+
+    async def _tool_add_team(self, args: dict[str, Any], ctx: ToolContext) -> str:
+        return await self.add_team(args["name"], args.get("description", ""))
+
+    async def _tool_assign_to_team(self, args: dict[str, Any], ctx: ToolContext) -> str:
+        return await self.add_to_team(args["team"], args["bot_name"])
 
     async def _tool_delegate(self, args: dict[str, Any], ctx: ToolContext) -> str:
         return await self.delegate(args["bot_name"], args["task"])
